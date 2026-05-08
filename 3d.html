@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="ja"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>🧗 重心シミュレータ 3D — CAIRN</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0f172a;color:#e2e8f0;font-family:'Noto Sans JP',sans-serif;overflow:hidden}
+#ui{position:fixed;top:0;left:0;width:240px;height:100vh;background:rgba(15,23,42,.95);
+border-right:1px solid #334155;padding:0.8rem;overflow-y:auto;z-index:10}
+#ui h3{color:#f97316;margin:0.7rem 0 0.3rem;font-size:0.8rem}
+.mb{display:block;width:100%;padding:0.5rem;margin:0.15rem 0;background:#1e293b;border:1px solid #334155;
+border-radius:6px;color:#e2e8f0;cursor:pointer;text-align:left;font-size:0.8rem;transition:all .2s}
+.mb:hover,.mb.on{background:#334155;border-color:#f97316}
+.mb span{float:right;font-size:0.65rem;color:#94a3b8}
+#panel{position:fixed;bottom:0;left:240px;right:0;background:rgba(15,23,42,.92);
+border-top:1px solid #334155;padding:1rem;z-index:10;max-height:200px;overflow-y:auto}
+#panel h2{color:#f97316;font-size:1rem;margin-bottom:0.3rem}
+#panel .d{font-size:0.85rem;color:#cbd5e1;line-height:1.6}
+#panel .t{margin-top:0.4rem;padding:0.4rem;background:#0f172a;border-radius:5px;font-size:0.78rem;
+color:#4ade80;border-left:3px solid #4ade80}
+.ms{display:flex;gap:1rem;margin-top:0.4rem}
+.ms div{text-align:center;flex:1}
+.ms .l{font-size:0.7rem;color:#94a3b8}
+.ms .v{font-size:1.2rem;font-weight:700}
+.g{color:#4ade80}.r{color:#ef4444}.y{color:#fbbf24}
+#cv{position:fixed;top:0;left:240px;right:0;bottom:0}
+</style>
+</head><body>
+<div id="ui">
+<h3>🔰 基礎（5.7）</h3>
+<button class="mb on" onclick="sel('straight',this)">ストレートアーム<span>5.7</span></button>
+<button class="mb" onclick="sel('silent',this)">サイレントフット<span>5.7</span></button>
+<button class="mb" onclick="sel('three',this)">3点確保<span>5.7</span></button>
+<h3>🧱 中級（5.8）</h3>
+<button class="mb" onclick="sel('twist',this)">ツイストロック<span>5.8</span></button>
+<button class="mb" onclick="sel('flag',this)">フラッグ<span>5.8</span></button>
+<h3>⚡ 上級（5.9-5.10）</h3>
+<button class="mb" onclick="sel('drop',this)">ドロップニー<span>5.9</span></button>
+<button class="mb" onclick="sel('heel',this)">ヒールフック<span>5.9</span></button>
+<button class="mb" onclick="sel('mantle',this)">マントル<span>5.10</span></button>
+</div>
+<div id="cv"></div>
+<div id="panel"></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.163.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.163.0/examples/jsm/"}}</script>
+<script type="module">
+import*as THREE from'three';
+import{OrbitControls}from'three/addons/controls/OrbitControls.js';
+
+const W=78,H=1.76;
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x0f172a);
+const camera=new THREE.PerspectiveCamera(50,1,0.1,50);
+camera.position.set(0,1.2,3.5);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+const container=document.getElementById('cv');
+container.appendChild(renderer.domElement);
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.target.set(0,1,0);controls.enableDamping=true;controls.dampingFactor=0.08;
+
+// Lights
+scene.add(new THREE.AmbientLight(0x94a3b8,0.6));
+const dl=new THREE.DirectionalLight(0xffffff,1);dl.position.set(3,5,4);scene.add(dl);
+const dl2=new THREE.DirectionalLight(0x60a5fa,0.3);dl2.position.set(-2,3,-1);scene.add(dl2);
+
+// Wall
+const wallGeo=new THREE.BoxGeometry(2.5,3.5,0.12);
+const wallMat=new THREE.MeshStandardMaterial({color:0x1a1a2e,roughness:0.9});
+const wall=new THREE.Mesh(wallGeo,wallMat);
+wall.position.set(0,1.75,-0.06);scene.add(wall);
+// Grid on wall
+for(let y=0;y<3.5;y+=0.4){
+const lg=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(2.5,0.001)),
+new THREE.LineBasicMaterial({color:0x252540}));lg.position.set(0,y+0.01,0.01);scene.add(lg);}
+
+// Floor
+const fg=new THREE.PlaneGeometry(6,6);
+const fm=new THREE.MeshStandardMaterial({color:0x1e293b});
+const floor=new THREE.Mesh(fg,fm);floor.rotation.x=-Math.PI/2;scene.add(floor);
+
+// Materials
+const skinM=new THREE.MeshStandardMaterial({color:0xe8c4a0,roughness:0.7});
+const trunkM=new THREE.MeshStandardMaterial({color:0x334155,roughness:0.6});
+const armM=new THREE.MeshStandardMaterial({color:0xfbbf24,roughness:0.5});
+const legM=new THREE.MeshStandardMaterial({color:0x3b82f6,roughness:0.5});
+const holdHandM=new THREE.MeshStandardMaterial({color:0xf97316,roughness:0.4,emissive:0xf97316,emissiveIntensity:0.2});
+const holdFootM=new THREE.MeshStandardMaterial({color:0x3b82f6,roughness:0.4,emissive:0x3b82f6,emissiveIntensity:0.2});
+
+function capsule(r,h,m){return new THREE.Mesh(new THREE.CapsuleGeometry(r,h,8,12),m)}
+function sphere(r,m){return new THREE.Mesh(new THREE.SphereGeometry(r,16,12),m)}
+
+// Body parts
+const head=sphere(0.1,skinM);
+const neck=capsule(0.04,0.06,skinM);
+const torso=capsule(0.12,0.35,trunkM);
+const luparm=capsule(0.04,0.22,armM);const ruparm=capsule(0.04,0.22,armM);
+const lfarm=capsule(0.035,0.2,armM);const rfarm=capsule(0.035,0.2,armM);
+const lthigh=capsule(0.055,0.32,legM);const rthigh=capsule(0.055,0.32,legM);
+const lshin=capsule(0.045,0.3,legM);const rshin=capsule(0.045,0.3,legM);
+const lfoot=capsule(0.03,0.08,legM);const rfoot=capsule(0.03,0.08,legM);
+const parts=[head,neck,torso,luparm,ruparm,lfarm,rfarm,lthigh,rthigh,lshin,rshin,lfoot,rfoot];
+parts.forEach(p=>scene.add(p));
+
+// CoG sphere
+const cogSph=sphere(0.06,new THREE.MeshStandardMaterial({color:0xef4444,emissive:0xef4444,emissiveIntensity:0.5,transparent:true,opacity:0.85}));
+scene.add(cogSph);
+const cogGlow=sphere(0.12,new THREE.MeshBasicMaterial({color:0xef4444,transparent:true,opacity:0.15}));
+scene.add(cogGlow);
+
+// Holds
+const holds=[];
+for(let i=0;i<4;i++){const h=sphere(0.04,i<2?holdHandM:holdFootM);scene.add(h);holds.push(h);}
+
+// Pose data: joint positions [x,y,z] — y=up, z=toward viewer
+const DB={
+straight:{name:'ストレートアーム',grade:'5.7',
+  desc:'腕を完全に伸ばし，骨格で体重を支える．前腕の筋肉を休ませる最も基本的なテクニック．',
+  tip:'78kgの体重を筋肉で支えると2分でパンプ．骨で支えれば30分持つ．',
+  poses:[
+    {label:'❌ 腕曲げ',al:55,hip:[0,0.95,0.25],head:[0,1.7,0.2],
+     lh:[-0.35,1.55,0.05],rh:[0.35,1.65,0.05],lf:[-0.15,0.15,0.05],rf:[0.15,0.12,0.05],
+     le:[-0.25,1.25,0.18],re:[0.25,1.35,0.18],lk:[-0.12,0.55,0.15],rk:[0.12,0.52,0.15]},
+    {label:'✅ ストレートアーム',al:20,hip:[0,0.9,0.12],head:[0,1.65,0.1],
+     lh:[-0.4,1.6,0.03],rh:[0.4,1.7,0.03],lf:[-0.12,0.12,0.03],rf:[0.15,0.1,0.03],
+     le:[-0.38,1.58,0.04],re:[0.38,1.68,0.04],lk:[-0.1,0.5,0.08],rk:[0.13,0.48,0.08]}]},
+twist:{name:'ツイストロック',grade:'5.8',
+  desc:'腰を横に回転させ，肩を壁に近づけてリーチを+10cm伸ばす．省エネ＋リーチ拡大の一石二鳥．',
+  tip:'正対で届かないホールドがツイストで届く．左肩を壁に付ける意識．',
+  poses:[
+    {label:'❌ 正対（リーチ不足）',al:40,hip:[0,0.9,0.2],head:[0,1.65,0.15],
+     lh:[-0.3,1.55,0.05],rh:[0.35,1.8,0.05],lf:[-0.15,0.12,0.05],rf:[0.18,0.1,0.05],
+     le:[-0.28,1.4,0.12],re:[0.32,1.6,0.12],lk:[-0.12,0.5,0.12],rk:[0.15,0.48,0.12]},
+    {label:'✅ ツイスト（+10cm）',al:22,hip:[-0.05,0.88,0.08],head:[-0.05,1.62,0.06],
+     lh:[-0.2,1.5,0.03],rh:[0.5,1.9,0.03],lf:[-0.12,0.12,0.03],rf:[0.2,0.1,0.03],
+     le:[-0.18,1.35,0.04],re:[0.42,1.7,0.04],lk:[-0.1,0.5,0.06],rk:[0.16,0.48,0.06]}]},
+flag:{name:'フラッグ',grade:'5.8',
+  desc:'遊び足をカウンターウェイトにし，体の回転（バーンドア）を防止する．',
+  tip:'フラッグした足に力は入れない．重さだけでバランスを取る．力むと逆効果．',
+  poses:[
+    {label:'❌ フラッグなし',al:50,hip:[0,0.9,0.22],head:[0,1.65,0.18],
+     lh:[-0.3,1.55,0.05],rh:[0.4,1.7,0.05],lf:[-0.15,0.12,0.05],rf:[0.18,0.1,0.05],
+     le:[-0.28,1.4,0.15],re:[0.35,1.55,0.15],lk:[-0.12,0.5,0.15],rk:[0.15,0.48,0.15]},
+    {label:'✅ インサイドフラッグ',al:25,hip:[-0.08,0.88,0.1],head:[-0.05,1.62,0.08],
+     lh:[-0.3,1.55,0.03],rh:[0.4,1.7,0.03],lf:[-0.15,0.12,0.03],rf:[-0.05,0.2,0.15],
+     le:[-0.28,1.4,0.06],re:[0.35,1.55,0.06],lk:[-0.12,0.5,0.08],rk:[-0.02,0.35,0.12]}]},
+silent:{name:'サイレントフット',grade:'5.7',
+  desc:'足を壁に置くとき音を立てない．丁寧な足置き＝本番の岩場で滑らない基礎技術．',
+  tip:'「ドン！」と置く→接地面積小→滑る．「スッ」と置く→面で接地→安定．',
+  poses:[
+    {label:'❌ 雑な足置き',al:40,hip:[0,0.92,0.22],head:[0,1.66,0.18],
+     lh:[-0.3,1.5,0.05],rh:[0.35,1.6,0.05],lf:[-0.12,0.18,0.08],rf:[0.2,0.25,0.2],
+     le:[-0.28,1.35,0.14],re:[0.32,1.45,0.14],lk:[-0.1,0.52,0.14],rk:[0.18,0.5,0.16]},
+    {label:'✅ 精密な足置き',al:22,hip:[0,0.9,0.12],head:[0,1.64,0.1],
+     lh:[-0.3,1.5,0.03],rh:[0.35,1.6,0.03],lf:[-0.12,0.12,0.03],rf:[0.18,0.12,0.03],
+     le:[-0.28,1.35,0.06],re:[0.32,1.45,0.06],lk:[-0.1,0.5,0.08],rk:[0.16,0.48,0.08]}]},
+three:{name:'3点確保',grade:'5.7',
+  desc:'常に3点で体を支え，1点だけ動かす．三角形の中に重心を保つことで安定する．',
+  tip:'手足を同時に動かすと重心が支持面の外に出て，バーンドア（体が回転）が起きる．',
+  poses:[
+    {label:'右手を伸ばす',al:30,hip:[0,0.9,0.14],head:[0,1.64,0.1],
+     lh:[-0.35,1.5,0.03],rh:[0.45,1.8,0.03],lf:[-0.15,0.12,0.03],rf:[0.18,0.12,0.03],
+     le:[-0.33,1.35,0.06],re:[0.4,1.65,0.06],lk:[-0.12,0.5,0.08],rk:[0.16,0.48,0.08]},
+    {label:'左足を上げる',al:35,hip:[0.05,0.92,0.14],head:[0.05,1.66,0.1],
+     lh:[-0.35,1.5,0.03],rh:[0.35,1.65,0.03],lf:[-0.1,0.5,0.08],rf:[0.18,0.12,0.03],
+     le:[-0.33,1.35,0.06],re:[0.32,1.5,0.06],lk:[-0.08,0.48,0.06],rk:[0.16,0.48,0.08]}]},
+drop:{name:'ドロップニー',grade:'5.9',
+  desc:'膝を下に落として腰を壁に密着．78kgクライマーの最重要ムーブ．腕荷重を最大50%削減．',
+  tip:'「腕が楽になった！」と感じたら成功．膝をもっと下に向ける．股関節の柔軟性が鍵．',
+  poses:[
+    {label:'❌ 正対（腰が離れる）',al:45,hip:[0,0.9,0.25],head:[0,1.65,0.2],
+     lh:[-0.3,1.5,0.05],rh:[0.4,1.75,0.05],lf:[-0.15,0.12,0.05],rf:[0.18,0.15,0.05],
+     le:[-0.28,1.35,0.16],re:[0.35,1.55,0.16],lk:[-0.12,0.5,0.16],rk:[0.15,0.5,0.16]},
+    {label:'✅ ドロップニー（壁に密着）',al:20,hip:[0.05,0.85,0.06],head:[0.05,1.6,0.04],
+     lh:[-0.25,1.5,0.02],rh:[0.45,1.85,0.02],lf:[-0.12,0.12,0.02],rf:[0.12,0.18,0.06],
+     le:[-0.23,1.35,0.03],re:[0.4,1.65,0.03],lk:[-0.1,0.48,0.04],rk:[0.1,0.12,0.08]}]},
+heel:{name:'ヒールフック',grade:'5.9',
+  desc:'踵を高い位置に掛けて，ハムストリングで体を引き上げる．腕ではなく足で登る．',
+  tip:'踵を掛けたらハムストリングで「引く」．腕で引き上げるのは❌．大腿裏の筋肉を使う．',
+  poses:[
+    {label:'❌ 腕で引き上げ',al:60,hip:[0,0.9,0.28],head:[0,1.65,0.22],
+     lh:[-0.3,1.5,0.05],rh:[0.35,1.6,0.05],lf:[-0.15,0.12,0.05],rf:[0.18,0.12,0.05],
+     le:[-0.25,1.3,0.18],re:[0.3,1.4,0.18],lk:[-0.12,0.5,0.18],rk:[0.15,0.48,0.18]},
+    {label:'✅ ヒールフック',al:15,hip:[0.05,0.95,0.08],head:[0.05,1.68,0.06],
+     lh:[-0.3,1.55,0.03],rh:[0.35,1.6,0.03],lf:[-0.15,0.12,0.03],rf:[0.35,1.2,0.03],
+     le:[-0.28,1.4,0.04],re:[0.33,1.48,0.04],lk:[-0.12,0.5,0.06],rk:[0.3,0.85,0.04]}]},
+mantle:{name:'マントル',grade:'5.10',
+  desc:'手の上に重心を押し上げ，岩の上に体を乗せる．乾徳山・鳳岩の最上部で必要．',
+  tip:'体幹を固めて腰を手の高さまで持ち上げる．腕力ではなく「押す力」と足の蹴り．',
+  poses:[
+    {label:'❌ 腕だけで押す',al:70,hip:[0,1.0,0.3],head:[0,1.72,0.25],
+     lh:[-0.2,1.3,0.05],rh:[0.2,1.3,0.05],lf:[-0.12,0.15,0.12],rf:[0.12,0.15,0.12],
+     le:[-0.18,1.15,0.2],re:[0.18,1.15,0.2],lk:[-0.1,0.55,0.18],rk:[0.1,0.55,0.18]},
+    {label:'✅ 足で蹴り上げ',al:35,hip:[0,1.2,0.1],head:[0,1.85,0.08],
+     lh:[-0.2,1.35,0.03],rh:[0.2,1.35,0.03],lf:[-0.1,0.5,0.06],rf:[0.1,0.45,0.06],
+     le:[-0.18,1.32,0.05],re:[0.18,1.32,0.05],lk:[-0.08,0.85,0.06],rk:[0.08,0.8,0.06]}]}
+};
+
+// Pose interpolation
+let curKey='straight',curPose={},tgtPose={},poseIdx=0,lerpT=1;
+const LERP_SPEED=0.03;
+
+function setPose(key){
+  curKey=key;poseIdx=0;
+  tgtPose={...DB[key].poses[0]};lerpT=0;
+  updatePanel();
+}
+
+function lerpV(a,b,t){return a.map((v,i)=>v+(b[i]-v)*t)}
+
+function posBody(p){
+  const pos=(k)=>new THREE.Vector3(...p[k]);
+  const mid=(a,b)=>new THREE.Vector3().lerpVectors(a,b,0.5);
+  const orient=(mesh,from,to,r)=>{
+    mesh.position.copy(mid(from,to));
+    mesh.lookAt(to);mesh.rotateX(Math.PI/2);
+  };
+  head.position.copy(pos('head')).add(new THREE.Vector3(0,0.1,0));
+  const hp=pos('head'),hpp=pos('hip');
+  orient(neck,hp,new THREE.Vector3(hp.x,hp.y-0.05,hp.z),0);
+  orient(torso,hp,hpp,0);
+  orient(luparm,pos('head'),pos('le'),0);
+  orient(ruparm,pos('head'),pos('re'),0);
+  orient(lfarm,pos('le'),pos('lh'),0);
+  orient(rfarm,pos('re'),pos('rh'),0);
+  orient(lthigh,pos('hip'),pos('lk'),0);
+  orient(rthigh,pos('hip'),pos('rk'),0);
+  orient(lshin,pos('lk'),pos('lf'),0);
+  orient(rshin,pos('rk'),pos('rf'),0);
+  lfoot.position.copy(pos('lf'));rfoot.position.copy(pos('rf'));
+  holds[0].position.copy(pos('lh'));holds[1].position.copy(pos('rh'));
+  holds[2].position.copy(pos('lf'));holds[3].position.copy(pos('rf'));
+  // CoG (simplified)
+  const cog=new THREE.Vector3();
+  const segs=[{w:.081,p:head.position},{w:.497,p:mid(pos('head'),pos('hip'))},
+    {w:.056,p:mid(pos('head'),pos('le'))},{w:.056,p:mid(pos('head'),pos('re'))},
+    {w:.044,p:mid(pos('le'),pos('lh'))},{w:.044,p:mid(pos('re'),pos('rh'))},
+    {w:.1,p:mid(pos('hip'),pos('lk'))},{w:.1,p:mid(pos('hip'),pos('rk'))},
+    {w:.061,p:mid(pos('lk'),pos('lf'))},{w:.061,p:mid(pos('rk'),pos('rf'))}];
+  let tw=0;segs.forEach(s=>{cog.addScaledVector(s.p,s.w);tw+=s.w});
+  cog.divideScalar(tw);
+  cogSph.position.copy(cog);cogGlow.position.copy(cog);
+}
+
+function updatePanel(){
+  const d=DB[curKey],p=d.poses[poseIdx];
+  const p0=d.poses[0],p1=d.poses[1];
+  const saved=p0.al-p1.al;
+  document.getElementById('panel').innerHTML=`
+    <h2>${d.name} <span style="font-size:0.75rem;color:#94a3b8">${d.grade}</span>
+    — ${p.label}</h2>
+    <div class="d">${d.desc}</div>
+    <div class="t">💡 ${d.tip}</div>
+    <div class="ms">
+      <div><div class="l">❌ 腕荷重</div><div class="v r">${p0.al}%</div></div>
+      <div><div class="l">✅ 腕荷重</div><div class="v g">${p1.al}%</div></div>
+      <div><div class="l">削減</div><div class="v y">-${saved}%</div></div>
+    </div>`;
+}
+
+// Init
+const keys=['hip','head','lh','rh','lf','rf','le','re','lk','rk'];
+curPose={...DB.straight.poses[0]};tgtPose={...curPose};
+posBody(curPose);updatePanel();
+
+// Auto-toggle
+setInterval(()=>{
+  const d=DB[curKey];
+  poseIdx=(poseIdx+1)%d.poses.length;
+  tgtPose={...d.poses[poseIdx]};lerpT=0;
+  updatePanel();
+},3000);
+
+function sel(key,btn){
+  document.querySelectorAll('.mb').forEach(b=>b.classList.remove('on'));
+  btn.classList.add('on');setPose(key);
+}
+
+function resize(){
+  const w=window.innerWidth-240,h=window.innerHeight;
+  camera.aspect=w/h;camera.updateProjectionMatrix();
+  renderer.setSize(w,h);
+}
+window.addEventListener('resize',resize);resize();
+
+function animate(){
+  requestAnimationFrame(animate);
+  if(lerpT<1){
+    lerpT=Math.min(lerpT+LERP_SPEED,1);
+    const t=lerpT*lerpT*(3-2*lerpT); // smoothstep
+    const interp={};
+    keys.forEach(k=>{interp[k]=lerpV(curPose[k]||[0,0,0],tgtPose[k]||[0,0,0],t)});
+    interp.al=curPose.al+(tgtPose.al-curPose.al)*t;
+    interp.label=tgtPose.label;
+    posBody(interp);
+    if(lerpT>=1)curPose={...tgtPose};
+  }
+  controls.update();
+  renderer.render(scene,camera);
+}
+animate();
+window.sel=sel;
+</script>
+</body></html>

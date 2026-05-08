@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="ja"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>🧗 重心シミュレータ — CAIRN</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0f172a;color:#e2e8f0;font-family:'Noto Sans JP',sans-serif;overflow-x:hidden}
+.top{display:flex;gap:1rem;padding:1rem;height:100vh}
+.moves{width:260px;overflow-y:auto;flex-shrink:0}
+.moves h3{color:#f97316;margin:0.8rem 0 0.4rem;font-size:0.85rem}
+.mbtn{display:block;width:100%;padding:0.6rem;margin:0.2rem 0;background:#1e293b;border:1px solid #334155;
+border-radius:8px;color:#e2e8f0;cursor:pointer;text-align:left;font-size:0.85rem;transition:all .2s}
+.mbtn:hover,.mbtn.on{background:#334155;border-color:#f97316}
+.mbtn .grade{font-size:0.7rem;color:#94a3b8;float:right}
+.view{flex:1;display:flex;flex-direction:column;gap:1rem}
+canvas{background:#1e293b;border-radius:12px;border:1px solid #334155;flex:1}
+.info{background:#1e293b;border-radius:12px;border:1px solid #334155;padding:1rem;min-height:180px}
+.info h2{color:#f97316;font-size:1.1rem;margin-bottom:0.5rem}
+.info .desc{font-size:0.9rem;line-height:1.7;color:#cbd5e1}
+.info .tip{margin-top:0.5rem;padding:0.5rem;background:#0f172a;border-radius:6px;font-size:0.82rem;color:#4ade80;border-left:3px solid #4ade80}
+.meters{display:flex;gap:1rem;margin-top:0.5rem}
+.meter{flex:1;text-align:center}
+.meter-label{font-size:0.75rem;color:#94a3b8}
+.meter-val{font-size:1.4rem;font-weight:700}
+.g{color:#4ade80}.r{color:#ef4444}.y{color:#fbbf24}.b{color:#60a5fa}
+</style>
+</head><body>
+<div class="top">
+<div class="moves">
+<h3>🔰 基礎（5.7）</h3>
+<button class="mbtn on" onclick="show('straight')">ストレートアーム<span class="grade">5.7</span></button>
+<button class="mbtn" onclick="show('silent')">サイレントフット<span class="grade">5.7</span></button>
+<button class="mbtn" onclick="show('three')">3点確保<span class="grade">5.7</span></button>
+<h3>🧱 中級（5.8）</h3>
+<button class="mbtn" onclick="show('twist')">ツイストロック<span class="grade">5.8</span></button>
+<button class="mbtn" onclick="show('flag')">フラッグ<span class="grade">5.8</span></button>
+<h3>⚡ 上級（5.9-5.10）</h3>
+<button class="mbtn" onclick="show('drop')">ドロップニー<span class="grade">5.9</span></button>
+<button class="mbtn" onclick="show('heel')">ヒールフック<span class="grade">5.9</span></button>
+<button class="mbtn" onclick="show('mantle')">マントル<span class="grade">5.10</span></button>
+</div>
+<div class="view">
+<canvas id="cv"></canvas>
+<div class="info" id="info"></div>
+</div>
+</div>
+<script>
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const W=78,H=176; // kg, cm
+// Dempster segment masses (fraction of 78kg)
+const M={head:.081,trunk:.497,uarm:.028,farm:.022,thigh:.1,shank:.061};
+
+// Moves database: each has poses (bad/good), description, tips
+const DB={
+straight:{
+  name:'ストレートアーム',grade:'5.7',
+  desc:'腕を完全に伸ばし、骨格で体重を支える。前腕の筋肉を休ませる最も基本的なテクニック。',
+  tip:'78kgの体重を筋肉で支えると2分でパンプ。骨で支えれば30分持つ。肘を伸ばし切ること。',
+  poses:[
+    {label:'❌ 腕曲げ（パンプ）',armLoad:55,
+     lh:[120,380],rh:[280,320],lf:[140,580],rf:[260,560],
+     le:[140,340],re:[260,290],hip:[200,460],lk:[160,520],rk:[240,520],head:[200,280]},
+    {label:'✅ ストレートアーム',armLoad:20,
+     lh:[100,350],rh:[300,290],lf:[160,590],rf:[260,580],
+     le:[105,352],re:[298,292],hip:[210,470],lk:[170,530],rk:[250,540],head:[200,260]}
+  ]
+},
+silent:{
+  name:'サイレントフット',grade:'5.7',
+  desc:'足を壁に置くとき音を立てない。丁寧な足置き＝本番の岩場で滑らない基礎技術。',
+  tip:'「ドン！」と置く→接地面積小→摩擦不足→滑る。「スッ」と置く→面で接地→安定。',
+  poses:[
+    {label:'❌ 雑な足置き',armLoad:40,
+     lh:[120,380],rh:[280,300],lf:[180,560],rf:[240,530],
+     le:[125,355],re:[278,302],hip:[200,440],lk:[185,500],rk:[235,490],head:[200,280]},
+    {label:'✅ 精密な足置き',armLoad:25,
+     lh:[120,380],rh:[280,300],lf:[170,580],rf:[250,570],
+     le:[125,355],re:[278,302],hip:[200,455],lk:[175,530],rk:[248,530],head:[200,280]}
+  ]
+},
+three:{
+  name:'3点確保',grade:'5.7',
+  desc:'常に3点で体を支え、1点だけ動かす。三角形の中に重心を保つことで安定する。',
+  tip:'手足を同時に動かすと重心が支持面の外に出て「バーンドア」（体が回転して剥がれる）。',
+  poses:[
+    {label:'右手を出す→左足-右足-左手で支持',armLoad:30,
+     lh:[110,360],rh:[300,280],lf:[150,580],rf:[260,560],
+     le:[112,362],re:[298,282],hip:[200,455],lk:[160,530],rk:[255,525],head:[195,270]},
+    {label:'左足を上げる→右足-左手-右手で支持',armLoad:35,
+     lh:[110,360],rh:[300,280],lf:[170,500],rf:[260,580],
+     le:[112,362],re:[298,282],hip:[210,450],lk:[175,478],rk:[258,540],head:[200,265]}
+  ]
+},
+twist:{
+  name:'ツイストロック',grade:'5.8',
+  desc:'腰を壁に正対させず横向きに回転→肩が壁に近づきリーチが+10cm伸びる。',
+  tip:'正対で届かないホールドがツイストで届く。省エネ＋リーチ拡大の一石二鳥。',
+  poses:[
+    {label:'❌ 正対（リーチ不足）',armLoad:40,
+     lh:[120,370],rh:[280,250],lf:[160,580],rf:[250,570],
+     le:[125,348],re:[278,252],hip:[200,460],lk:[165,530],rk:[248,535],head:[200,270]},
+    {label:'✅ ツイスト（リーチ+10cm）',armLoad:25,
+     lh:[130,380],rh:[310,230],lf:[170,585],rf:[240,575],
+     le:[132,378],re:[305,232],hip:[190,455],lk:[175,535],rk:[238,540],head:[210,260]}
+  ]
+},
+flag:{
+  name:'フラッグ',grade:'5.8',
+  desc:'遊び足をカウンターウェイトとして使い、体の回転（バーンドア）を防止する。',
+  tip:'フラッグした足に力は入れない。重さだけでバランスを取る。力むと逆効果。',
+  poses:[
+    {label:'❌ フラッグなし（バーンドア）',armLoad:50,
+     lh:[130,370],rh:[290,280],lf:[160,580],rf:[250,570],
+     le:[132,368],re:[288,282],hip:[200,450],lk:[165,525],rk:[248,535],head:[200,270]},
+    {label:'✅ インサイドフラッグ',armLoad:25,
+     lh:[130,370],rh:[290,280],lf:[160,580],rf:[190,550],
+     le:[132,368],re:[288,282],hip:[185,455],lk:[165,530],rk:[188,520],head:[190,270]}
+  ]
+},
+drop:{
+  name:'ドロップニー',grade:'5.9',
+  desc:'膝を下に落として腰を壁に密着させる。78kgクライマーの最重要ムーブ。腕荷重を最大50%削減。',
+  tip:'「腕が楽になった！」と感じたら成功。感じなければ膝の向きが足りない。もっと下へ。',
+  poses:[
+    {label:'❌ 正対（腰が離れる）',armLoad:45,
+     lh:[120,350],rh:[290,260],lf:[160,580],rf:[250,560],
+     le:[125,348],re:[288,262],hip:[200,450],lk:[165,525],rk:[248,525],head:[200,260]},
+    {label:'✅ ドロップニー（腰が壁に密着）',armLoad:20,
+     lh:[120,350],rh:[300,240],lf:[180,580],rf:[230,555],
+     le:[122,352],re:[298,242],hip:[215,445],lk:[183,540],rk:[225,575],head:[215,255]}
+  ]
+},
+heel:{
+  name:'ヒールフック',grade:'5.9',
+  desc:'踵を高い位置のホールドに掛けて、ハムストリングで体を引き上げる。腕ではなく足で登る。',
+  tip:'踵を掛けたらハムストリングで「引く」。腕で引き上げるのは❌。大腿裏の筋肉を使う。',
+  poses:[
+    {label:'❌ 腕で引き上げ',armLoad:60,
+     lh:[120,350],rh:[280,280],lf:[170,580],rf:[250,560],
+     le:[135,330],re:[270,265],hip:[200,440],lk:[175,520],rk:[248,525],head:[200,260]},
+    {label:'✅ ヒールフックで足荷重',armLoad:15,
+     lh:[120,370],rh:[280,300],lf:[170,580],rf:[280,380],
+     le:[122,368],re:[278,302],hip:[210,430],lk:[175,520],rk:[275,400],head:[210,280]}
+  ]
+},
+mantle:{
+  name:'マントル',grade:'5.10',
+  desc:'手の上に重心を押し上げて、岩の上に体を乗せる。乾徳山・鳳岩の最上部で必要。',
+  tip:'体幹を固めて腰を手の高さまで持ち上げる。腕力ではなく「押す力」と足の蹴り。',
+  poses:[
+    {label:'❌ 腕だけで押す',armLoad:70,
+     lh:[160,400],rh:[260,400],lf:[180,580],rf:[240,580],
+     le:[162,395],re:[258,395],hip:[200,440],lk:[182,520],rk:[238,520],head:[200,370]},
+    {label:'✅ 足で蹴り上げ+体幹',armLoad:40,
+     lh:[160,420],rh:[260,420],lf:[190,520],rf:[230,510],
+     le:[165,415],re:[255,415],hip:[200,430],lk:[192,480],rk:[228,475],head:[200,390]}
+  ]
+}
+};
+
+let cur='straight',pose=0,anim=0;
+
+function calcCoG(p){
+  // Weighted average of segment midpoints
+  const mid=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
+  const segs=[
+    {m:M.head,pos:p.head},
+    {m:M.trunk,pos:mid(p.head,p.hip)},
+    {m:M.uarm,pos:mid(p.lh,p.le)},{m:M.uarm,pos:mid(p.rh,p.re)},
+    {m:M.farm,pos:mid(p.le,p.lh)},{m:M.farm,pos:mid(p.re,p.rh)},
+    {m:M.thigh,pos:mid(p.hip,p.lk)},{m:M.thigh,pos:mid(p.hip,p.rk)},
+    {m:M.shank,pos:mid(p.lk,p.lf)},{m:M.shank,pos:mid(p.rk,p.rf)}
+  ];
+  let tx=0,ty=0,tm=0;
+  segs.forEach(s=>{tx+=s.m*s.pos[0];ty+=s.m*s.pos[1];tm+=s.m});
+  return[tx/tm,ty/tm];
+}
+
+function resize(){cv.width=cv.clientWidth;cv.height=cv.clientHeight}
+window.addEventListener('resize',resize);
+
+function draw(){
+  resize();
+  const d=DB[cur],p=d.poses[pose];
+  const sx=cv.width/400,sy=cv.height/650;
+  const s=Math.min(sx,sy);
+  const ox=(cv.width-400*s)/2,oy=(cv.height-650*s)/2;
+  const t=([x,y])=>[ox+x*s,oy+y*s];
+
+  ctx.clearRect(0,0,cv.width,cv.height);
+
+  // Wall background
+  ctx.fillStyle='#1a1a2e';
+  ctx.fillRect(ox+60*s,oy,280*s,650*s);
+  // Wall texture lines
+  ctx.strokeStyle='#252540';ctx.lineWidth=1;
+  for(let y=0;y<650;y+=40){ctx.beginPath();ctx.moveTo(ox+60*s,oy+y*s);ctx.lineTo(ox+340*s,oy+y*s);ctx.stroke()}
+
+  // Hold dots
+  [p.lh,p.rh,p.lf,p.rf].forEach((h,i)=>{
+    const[x,y]=t(h);
+    ctx.beginPath();ctx.arc(x,y,8*s,0,Math.PI*2);
+    ctx.fillStyle=i<2?'#f97316':'#3b82f6';ctx.fill();
+    ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.stroke();
+  });
+
+  // Body segments
+  const limb=(a,b,w,c)=>{
+    const[x1,y1]=t(a),[x2,y2]=t(b);
+    ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);
+    ctx.strokeStyle=c||'#e2e8f0';ctx.lineWidth=w*s;ctx.lineCap='round';ctx.stroke();
+  };
+  // Torso
+  limb(p.head,p.hip,5,'#e2e8f0');
+  // Arms
+  limb(p.head,p.le,3.5,'#fbbf24');limb(p.le,p.lh,3,'#fbbf24');
+  limb(p.head,p.re,3.5,'#fbbf24');limb(p.re,p.rh,3,'#fbbf24');
+  // Legs
+  limb(p.hip,p.lk,4,'#60a5fa');limb(p.lk,p.lf,3.5,'#60a5fa');
+  limb(p.hip,p.rk,4,'#60a5fa');limb(p.rk,p.rf,3.5,'#60a5fa');
+
+  // Head
+  const[hx,hy]=t(p.head);
+  ctx.beginPath();ctx.arc(hx,hy-12*s,14*s,0,Math.PI*2);
+  ctx.fillStyle='#e2e8f0';ctx.fill();
+
+  // Joint dots
+  [p.le,p.re,p.hip,p.lk,p.rk].forEach(j=>{
+    const[x,y]=t(j);ctx.beginPath();ctx.arc(x,y,3*s,0,Math.PI*2);ctx.fillStyle='#94a3b8';ctx.fill();
+  });
+
+  // CoG
+  const cog=calcCoG(p);
+  const[cx,cy]=t(cog);
+  // Glow
+  const grd=ctx.createRadialGradient(cx,cy,0,cx,cy,20*s);
+  grd.addColorStop(0,'rgba(239,68,68,0.4)');grd.addColorStop(1,'rgba(239,68,68,0)');
+  ctx.fillStyle=grd;ctx.fillRect(cx-25*s,cy-25*s,50*s,50*s);
+  // CoG dot
+  ctx.beginPath();ctx.arc(cx,cy,7*s,0,Math.PI*2);
+  ctx.fillStyle='#ef4444';ctx.fill();
+  ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();
+  // Label
+  ctx.font=`${11*s}px 'Noto Sans JP',sans-serif`;ctx.fillStyle='#ef4444';
+  ctx.fillText('CoG',cx+12*s,cy+4*s);
+
+  // Gravity arrow from CoG
+  ctx.beginPath();ctx.moveTo(cx,cy+10*s);ctx.lineTo(cx,cy+45*s);
+  ctx.strokeStyle='rgba(239,68,68,0.5)';ctx.lineWidth=2*s;ctx.stroke();
+  ctx.beginPath();ctx.moveTo(cx-5*s,cy+40*s);ctx.lineTo(cx,cy+48*s);ctx.lineTo(cx+5*s,cy+40*s);
+  ctx.fillStyle='rgba(239,68,68,0.5)';ctx.fill();
+
+  // Support base (line between feet)
+  const[lx,ly]=t(p.lf),[rx,ry]=t(p.rf);
+  ctx.beginPath();ctx.moveTo(lx,ly);ctx.lineTo(rx,ry);
+  ctx.strokeStyle='rgba(74,222,128,0.3)';ctx.lineWidth=2*s;ctx.setLineDash([5*s,5*s]);ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Label
+  ctx.font=`bold ${13*s}px 'Noto Sans JP',sans-serif`;ctx.fillStyle='#f8fafc';
+  ctx.textAlign='center';
+  ctx.fillText(p.label,cv.width/2,oy+30*s);
+
+  // Arm load bar
+  const al=p.armLoad;
+  const bx=ox+355*s,by=oy+100*s,bw=20*s,bh=400*s;
+  ctx.fillStyle='#0f172a';ctx.fillRect(bx,by,bw,bh);
+  const fillH=bh*(al/100);
+  const alColor=al>40?'#ef4444':al>25?'#fbbf24':'#4ade80';
+  ctx.fillStyle=alColor;ctx.fillRect(bx,by+bh-fillH,bw,fillH);
+  ctx.strokeStyle='#475569';ctx.lineWidth=1;ctx.strokeRect(bx,by,bw,bh);
+  ctx.font=`${9*s}px sans-serif`;ctx.fillStyle='#94a3b8';ctx.textAlign='center';
+  ctx.fillText('腕',bx+bw/2,by-8*s);
+  ctx.fillStyle=alColor;ctx.font=`bold ${11*s}px sans-serif`;
+  ctx.fillText(al+'%',bx+bw/2,by+bh+16*s);
+}
+
+function show(id){
+  cur=id;pose=0;
+  document.querySelectorAll('.mbtn').forEach(b=>b.classList.remove('on'));
+  event.target.closest('.mbtn').classList.add('on');
+  const d=DB[cur];
+  const alBad=d.poses[0].armLoad,alGood=d.poses[1].armLoad;
+  const saved=alBad-alGood;
+  document.getElementById('info').innerHTML=`
+    <h2>${d.name} <span style="font-size:0.8rem;color:#94a3b8">${d.grade}</span></h2>
+    <div class="desc">${d.desc}</div>
+    <div class="tip">💡 ${d.tip}</div>
+    <div class="meters">
+      <div class="meter"><div class="meter-label">❌ 腕荷重</div><div class="meter-val r">${alBad}%</div></div>
+      <div class="meter"><div class="meter-label">✅ 腕荷重</div><div class="meter-val g">${alGood}%</div></div>
+      <div class="meter"><div class="meter-label">削減量</div><div class="meter-val y">-${saved}%</div></div>
+      <div class="meter"><div class="meter-label">腕の節約</div><div class="meter-val b">${Math.round(saved/alBad*100)}%</div></div>
+    </div>`;
+  draw();
+}
+
+// Toggle pose on click
+cv.addEventListener('click',()=>{
+  const d=DB[cur];
+  pose=(pose+1)%d.poses.length;
+  draw();
+});
+
+// Auto-toggle animation
+setInterval(()=>{
+  const d=DB[cur];
+  pose=(pose+1)%d.poses.length;
+  draw();
+},2500);
+
+// Init
+resize();draw();
+show('straight');
+document.querySelector('.mbtn').click();
+</script>
+</body></html>
